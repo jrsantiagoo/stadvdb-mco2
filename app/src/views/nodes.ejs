@@ -7,7 +7,10 @@
   <p class="<%= fragmentsAddUp ? 'notice ok' : 'notice warn' %>">
     Fragment Consistency Check:
     <%= fragmentsAddUp ? 'PASS — Node 2 + Node 3 rows equal Node 1.' : 'MISMATCH — Fragment counts do not match Node 1!' %>
+    <a href="/reports">Full check (total stock and misplaced rows) on Reports →</a>
   </p>
+<% } else { %>
+  <p class="muted">Not every node is up, so the fragments can't be checked against Node 1. <a href="/reports">Reports</a> shows the full check once they are.</p>
 <% } %>
 
 <table>
