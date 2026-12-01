@@ -2,7 +2,7 @@ const express = require('express');
 const config = require('../config');
 const { ping, setNodeOnline, simulatedDownNodes } = require('../db/pools');
 const { FRAGMENT_PREDICATE } = require('../db/fragment');
-const { getPendingLogs, replayPendingLogs, bringOnline } = require('../services/replication');
+const { getPendingLogs, getRecentLogs, replayPendingLogs, bringOnline } = require('../services/replication');
 const { announceToPeers, PROPAGATED_HEADER } = require('../services/crashSimulation');
 
 const router = express.Router();
@@ -15,7 +15,7 @@ const ROLE = {
 
 router.get('/', async (req, res) => {
   const statuses = await Promise.all([1, 2, 3].map(ping));
-  const pendingLogs = await getPendingLogs();
+  const [pendingLogs, recentLogs] = await Promise.all([getPendingLogs(), getRecentLogs(20)]);
   const nodes = statuses.map((s) => ({
     ...s,
     role: ROLE[s.nodeId],
@@ -23,7 +23,7 @@ router.get('/', async (req, res) => {
   }));
   const [n1, n2, n3] = nodes;
   const fragmentsAddUp = n1.up && n2.up && n3.up ? n2.rows + n3.rows === n1.rows : null;
-  res.render('nodes', { title: 'Nodes', nodes, fragmentsAddUp, pendingLogs, isolationLevel: config.isolationLevel });
+  res.render('nodes', { title: 'Nodes', nodes, fragmentsAddUp, pendingLogs, recentLogs, isolationLevel: config.isolationLevel });
 });
 
 router.post('/:id/toggle', async (req, res) => {
@@ -75,6 +75,7 @@ router.get('/status.json', async (req, res) => {
     servedBy: config.nodeId,
     nodes: await Promise.all([1, 2, 3].map(ping)),
     pendingLogs: await getPendingLogs(),
+    recentLogs: await getRecentLogs(20),
   });
 });
 

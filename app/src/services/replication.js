@@ -240,6 +240,25 @@ async function syncFilm(filmId, targetNode) {
   }
 }
 
+async function recordRetry(storedOn, logId, error, executor = null) {
+  const db = executor || getPool(storedOn);
+  const msg = String(error).slice(0, 255);
+  try {
+    await db.execute(
+      `UPDATE replication_log SET retry_count = retry_count + 1, error_msg = ? WHERE log_id = ?`,
+      [msg, logId],
+    );
+  } catch (err) {
+    if (err.code === 'ER_BAD_FIELD_ERROR') {
+      try {
+        await db.execute(`UPDATE replication_log SET error_msg = ? WHERE log_id = ?`, [msg, logId]);
+      } catch {
+        // Ignore if the log node became unreachable
+      }
+    }
+  }
+}
+
 async function replayNow(targetNode = null) {
   const replayed = [];
   for (const group of groupPending(await readPending(targetNode))) {
@@ -247,8 +266,10 @@ async function replayNow(targetNode = null) {
     try {
       synced = await syncFilm(group.filmId, group.targetNode);
     } catch (err) {
+      const error = err.code || err.message;
       for (const e of group.entries) {
-        replayed.push({ sourceNode: e.storedOn, logId: e.log_id, targetNode: group.targetNode, filmId: group.filmId, ok: false, error: err.code || err.message });
+        await recordRetry(e.storedOn, e.log_id, error);
+        replayed.push({ sourceNode: e.storedOn, logId: e.log_id, targetNode: group.targetNode, filmId: group.filmId, ok: false, error });
       }
       continue;
     }
@@ -302,8 +323,8 @@ async function getPendingLogs() {
   for (const nodeId of [1, 2, 3]) {
     try {
       const [rows] = await getPool(nodeId).query(
-        `SELECT ${nodeId} AS stored_on, log_id, origin_node, target_node, op, film_id, status, error_msg, created_at
-         FROM replication_log WHERE status = 'PENDING' ORDER BY log_id ASC`,
+        `SELECT ${nodeId} AS stored_on, l.*
+         FROM replication_log l WHERE status = 'PENDING' ORDER BY log_id ASC`,
       );
       all.push(...rows);
     } catch {
@@ -311,6 +332,26 @@ async function getPendingLogs() {
     }
   }
   return all;
+}
+
+async function getRecentLogs(limit = 20) {
+  const safeLimit = Math.max(1, Math.min(100, Number.parseInt(limit, 10) || 20));
+  const all = [];
+  for (const nodeId of [1, 2, 3]) {
+    try {
+      const [rows] = await getPool(nodeId).query(
+        `SELECT ${nodeId} AS stored_on, l.*
+         FROM replication_log l ORDER BY log_id DESC LIMIT ?`,
+        [safeLimit],
+      );
+      all.push(...rows);
+    } catch {
+      // Skip offline node
+    }
+  }
+  return all
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || Number(b.log_id) - Number(a.log_id))
+    .slice(0, safeLimit);
 }
 
 module.exports = {
@@ -321,5 +362,7 @@ module.exports = {
   bringOnline,
   startAutoReplay,
   getPendingLogs,
+  getRecentLogs,
+  recordRetry,
   groupPending,
 };

@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const http = require('http');
 const { writeOrder } = require('../src/db/fragment');
 const { setNodeOnline, isSimulatedDown } = require('../src/db/pools');
-const { prepareReplication, groupPending } = require('../src/services/replication');
+const { prepareReplication, groupPending, recordRetry } = require('../src/services/replication');
 const { announceToPeers, syncFromPeers, PROPAGATED_HEADER } = require('../src/services/crashSimulation');
 const config = require('../src/config');
 
@@ -98,3 +98,46 @@ test('a starting app copies the crashed nodes from a peer', async () => {
     server.close();
   }
 });
+
+test('Case 1 failure capture: fragment write queues PENDING log for offline central Node 1', async () => {
+  const executed = [];
+  const originConn = { execute: async (sql, params) => { executed.push({ sql, params }); return [{ insertId: 99 }]; } };
+  setNodeOnline(1, false);
+  try {
+    const handle = await prepareReplication(originConn, {
+      op: 'update', filmId: 1, origin: 2,
+      film: { film_id: 1, title: 'Burning Specter', stock: 40, rental_rate: 2.99, rental_duration: 6 },
+    });
+    assert.deepStrictEqual(handle.results.map((r) => [r.nodeId, r.ok, r.logged, r.logNode, r.logId]), [[1, false, true, 2, 99]]);
+    assert.strictEqual(executed.length, 1);
+    assert.deepStrictEqual(executed[0].params.slice(0, 4), [2, 1, 'update', 1]);
+  } finally {
+    setNodeOnline(1, true);
+  }
+});
+
+test('recordRetry increments retry_count and falls back gracefully on legacy schema', async () => {
+  const calls = [];
+  await recordRetry(2, 7, 'ECONNREFUSED', {
+    execute: async (sql, params) => { calls.push({ sql, params }); },
+  });
+  assert.strictEqual(calls.length, 1);
+  assert.match(calls[0].sql, /retry_count = retry_count \+ 1/);
+  assert.deepStrictEqual(calls[0].params, ['ECONNREFUSED', 7]);
+
+  const fallbackCalls = [];
+  await recordRetry(2, 8, 'ETIMEDOUT', {
+    execute: async (sql, params) => {
+      fallbackCalls.push({ sql, params });
+      if (/retry_count/.test(sql)) {
+        const err = new Error('Unknown column retry_count');
+        err.code = 'ER_BAD_FIELD_ERROR';
+        throw err;
+      }
+    },
+  });
+  assert.strictEqual(fallbackCalls.length, 2);
+  assert.match(fallbackCalls[1].sql, /SET error_msg = \?/);
+  assert.deepStrictEqual(fallbackCalls[1].params, ['ETIMEDOUT', 8]);
+});
+

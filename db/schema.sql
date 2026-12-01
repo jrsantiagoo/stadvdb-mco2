@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS replication_log (
   film_id      INT           NOT NULL,
   payload      JSON          NULL,
   status       VARCHAR(16)   NOT NULL DEFAULT 'PENDING',
+  retry_count  INT           NOT NULL DEFAULT 0,
   error_msg    VARCHAR(255)  NULL,
   created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   applied_at   TIMESTAMP     NULL,

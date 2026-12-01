@@ -9,6 +9,7 @@
 //   --cases   which cases to run: 1,2,3,4       (default 1,2,3,4)
 //   --runs    repetitions per case              (default 3)
 //   --out     folder for logs                   (default test-logs)
+//   --log     path for detailed text log file   (optional)
 
 const fs = require('fs');
 const path = require('path');
@@ -33,6 +34,7 @@ function parseArgs(argv) {
     cases: [1, 2, 3, 4],
     runs: 3,
     out: 'test-logs',
+    log: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i].replace(/^--/, '');
@@ -54,6 +56,9 @@ function parseArgs(argv) {
       case 'out':
         opts.out = value;
         break;
+      case 'log':
+        opts.log = value;
+        break;
     }
   }
   return opts;
@@ -65,6 +70,13 @@ async function postJson(url, body) {
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify(body),
   });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${data.error || res.statusText}`);
+  return data;
+}
+
+async function getJson(url) {
+  const res = await fetch(url, { headers: { accept: 'application/json' } });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${data.error || res.statusText}`);
   return data;
@@ -87,32 +99,129 @@ async function readFilm(appUrl, filmId) {
   const stockMatch = html.match(/Stock<\/dt>\s*<dd>(\d+)<\/dd>/i);
   const rateMatch = html.match(/Rental rate<\/dt>\s*<dd>\$?([0-9.]+)<\/dd>/i);
   const durMatch = html.match(/Rental duration<\/dt>\s*<dd>(\d+)/i);
+  const servedMatch = html.match(/data read from Node\s+(\d+)/i);
   return {
     title: titleMatch ? titleMatch[1].trim() : `FILM ${filmId}`,
     stock: stockMatch ? Number(stockMatch[1]) : null,
     rental_rate: rateMatch ? rateMatch[1] : '0.99',
     rental_duration: durMatch ? Number(durMatch[1]) : 3,
+    servedBy: servedMatch ? Number(servedMatch[1]) : null,
   };
+}
+
+// Captures row state across Node 1, Node 2, and Node 3 for a film.
+// Uses each node's app (which prefers its local copy) and inspects the footer's
+// "data read from Node X" to detect when a node is offline and failed over.
+async function readClusterState(apps, filmId, statusNodes = []) {
+  const [n1Url, n2Url, n3Url] = apps;
+  const frag = filmId % 2 === 1 ? 2 : 3;
+  const upMap = Object.fromEntries(statusNodes.map((n) => [n.nodeId, n.up]));
+
+  const readNode = async (nodeId, url) => {
+    if (nodeId !== 1 && nodeId !== frag) {
+      return { nodeId, holdsFilm: false, status: 'N/A (not in fragment)', stock: null };
+    }
+    if (upMap[nodeId] === false) {
+      return { nodeId, holdsFilm: true, up: false, status: 'OFFLINE (simulated crash)', stock: null };
+    }
+    const film = await readFilm(url, filmId);
+    if (film.servedBy && film.servedBy !== nodeId) {
+      return {
+        nodeId,
+        holdsFilm: true,
+        up: false,
+        status: `OFFLINE (read failed over to Node ${film.servedBy})`,
+        stock: null,
+        servedBy: film.servedBy,
+      };
+    }
+    return {
+      nodeId,
+      holdsFilm: true,
+      up: true,
+      status: `ONLINE (stock=${film.stock}, servedBy=Node ${film.servedBy ?? nodeId})`,
+      stock: film.stock,
+      servedBy: film.servedBy ?? nodeId,
+      film,
+    };
+  };
+
+  const [n1, n2, n3] = await Promise.all([
+    readNode(1, n1Url),
+    readNode(2, n2Url),
+    readNode(3, n3Url),
+  ]);
+  return { node1: n1, node2: n2, node3: n3 };
+}
+
+function formatClusterState(state) {
+  if (!state) return 'n/a';
+  return `Node 1: ${state.node1.status} | Node 2: ${state.node2.status} | Node 3: ${state.node3.status}`;
+}
+
+async function readClusterCheck(n1Url) {
+  try {
+    const report = await getJson(`${n1Url}/reports/data.json`);
+    return {
+      filmsMatch: Boolean(report.check?.filmsMatch),
+      stockMatch: Boolean(report.check?.stockMatch),
+      misplaced: report.check?.misplaced ?? null,
+      rowCounts: Object.fromEntries((report.nodes || []).map((n) => [`node${n.nodeId}`, n.up ? n.totals?.films : 'OFFLINE'])),
+      totalStock: Object.fromEntries((report.nodes || []).map((n) => [`node${n.nodeId}`, n.up ? n.totals?.stock : 'OFFLINE'])),
+    };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
+function formatRunLogEntry(r, totalRuns) {
+  const lines = [
+    `================================================================================`,
+    `[Case ${r.caseNo}: ${CASE_NAMES[r.caseNo]}] Run ${r.run}/${totalRuns} | Film ID: ${r.filmId}`,
+    `  Start Time    : ${r.startedAt ?? 'n/a'}`,
+    `  End Time      : ${r.endedAt ?? 'n/a'} (Duration: ${r.durationMs ?? 'n/a'} ms)`,
+    `  Initial State : ${formatClusterState(r.initialState)}`,
+    `  Actions       :`,
+  ];
+  for (const step of r.actions || []) {
+    lines.push(`    - ${step}`);
+  }
+  lines.push(`  Log Status    : ${r.logTransition ?? 'n/a'}`);
+  lines.push(`  Final State   : ${formatClusterState(r.finalState)}`);
+  if (r.clusterCheck) {
+    lines.push(
+      `  Cluster Check : filmsMatch=${r.clusterCheck.filmsMatch}, stockMatch=${r.clusterCheck.stockMatch}, misplaced=${r.clusterCheck.misplaced}` +
+      ` (rows: N1=${r.clusterCheck.rowCounts?.node1}, N2=${r.clusterCheck.rowCounts?.node2}, N3=${r.clusterCheck.rowCounts?.node3})`,
+    );
+  }
+  lines.push(`  Outcome       : ${r.detail}`);
+  lines.push(`  Verdict       : ${r.pass ? 'PASS' : 'FAIL'}`);
+  return `${lines.join('\n')}\n`;
 }
 
 async function executeRun(opts, run) {
   const [n1Url, n2Url, n3Url] = opts.apps;
   const results = [];
-  const t0 = Date.now();
+
+  // Ensure all nodes start online before capturing baseline
+  await postJson(`${n2Url}/nodes/1/toggle`, { online: true });
+  await postJson(`${n1Url}/nodes/2/toggle`, { online: true });
+  await postJson(`${n1Url}/nodes/3/toggle`, { online: true });
 
   // Save baseline films 1 (odd -> Node 2) and 2 (even -> Node 3)
   const base1 = await readFilm(n1Url, 1);
   const base2 = await readFilm(n1Url, 2);
 
   try {
-    // Ensure all nodes start online
-    await postJson(`${n2Url}/nodes/1/toggle`, { online: true });
-    await postJson(`${n1Url}/nodes/3/toggle`, { online: true });
-
     // --- CASE 1: Node 1 offline -> write odd film_id=1 on Node 2 ---
     const targetOddStock = (base1.stock ?? 10) + run;
+    let case1QueuedLog = null;
     if (opts.cases.includes(1)) {
+      const startedAt = new Date().toISOString();
       const start = Date.now();
+      const statusBefore = await getJson(`${n2Url}/nodes/status.json`);
+      const initialState = await readClusterState(opts.apps, 1, statusBefore.nodes);
+
       await postJson(`${n2Url}/nodes/1/toggle`, { online: false });
       await postForm(`${n2Url}/films/1`, {
         title: base1.title,
@@ -120,38 +229,90 @@ async function executeRun(opts, run) {
         rental_rate: String(base1.rental_rate),
         rental_duration: String(base1.rental_duration),
       });
-      const status = await (await fetch(`${n2Url}/nodes/status.json`)).json();
-      const queued = status.pendingLogs.some((l) => l.target_node === 1 && l.film_id === 1);
+
+      const statusAfter = await getJson(`${n2Url}/nodes/status.json`);
+      case1QueuedLog = statusAfter.pendingLogs.find((l) => l.target_node === 1 && l.film_id === 1) || null;
+      const finalState = await readClusterState(opts.apps, 1, statusAfter.nodes);
+      const localWriteOk = finalState.node2.up && finalState.node2.stock === targetOddStock;
+      const centralDown = !finalState.node1.up;
+      const pass = Boolean(case1QueuedLog) && localWriteOk && centralDown;
+
       results.push({
         caseNo: 1,
         run,
         filmId: 1,
-        pass: queued,
-        detail: queued ? `Queued PENDING log on Node 2 for target Node 1 (stock=${targetOddStock})` : 'Missing pending log for Node 1',
+        startedAt,
+        endedAt: new Date().toISOString(),
+        initialState,
+        finalState,
+        actions: [
+          `Simulated crash on Node 1 via POST ${n2Url}/nodes/1/toggle {online:false}`,
+          `Updated film_id=1 via Node 2 (${n2Url}/films/1): stock ${base1.stock} -> ${targetOddStock}`,
+          `Inspected Node 2 status & replication_log outbox via ${n2Url}/nodes/status.json`,
+        ],
+        logTransition: case1QueuedLog
+          ? `INSERTED PENDING (log_id=${case1QueuedLog.log_id}, stored_on=Node ${case1QueuedLog.stored_on}, origin=Node ${case1QueuedLog.origin_node} -> target=Node ${case1QueuedLog.target_node}, op=${case1QueuedLog.op}, error=${case1QueuedLog.error_msg})`
+          : 'NONE FOUND (expected PENDING log for Node 1)',
+        pass,
+        detail: pass
+          ? `Node 2 accepted local write (stock=${targetOddStock}) while Node 1 offline; queued PENDING log_id=${case1QueuedLog.log_id} for Node 1`
+          : `Failed Case 1 checks (queued=${Boolean(case1QueuedLog)}, node2Stock=${finalState.node2.stock}, node1Up=${finalState.node1.up})`,
         durationMs: Date.now() - start,
       });
     }
 
     // --- CASE 2: Node 1 recovers -> replays missed write ---
     if (opts.cases.includes(2)) {
+      const startedAt = new Date().toISOString();
       const start = Date.now();
+      const statusBefore = await getJson(`${n2Url}/nodes/status.json`);
+      const initialState = await readClusterState(opts.apps, 1, statusBefore.nodes);
+      const pendingBefore = statusBefore.pendingLogs.filter((l) => l.target_node === 1 && l.film_id === 1);
+
       const rec = await postJson(`${n2Url}/nodes/1/toggle`, { online: true });
-      const n1After = await readFilm(n1Url, 1);
-      const pass = rec.recovered.some((r) => r.targetNode === 1 && r.filmId === 1 && r.ok) && n1After.stock === targetOddStock;
+      const statusAfter = await getJson(`${n1Url}/nodes/status.json`);
+      const finalState = await readClusterState(opts.apps, 1, statusAfter.nodes);
+      const pendingAfter = statusAfter.pendingLogs.filter((l) => l.target_node === 1 && l.film_id === 1);
+      const clusterCheck = await readClusterCheck(n1Url);
+
+      const replayOk = rec.recovered.some((r) => r.targetNode === 1 && r.filmId === 1 && r.ok);
+      const replicasMatch = finalState.node1.up && finalState.node2.up &&
+        finalState.node1.stock === targetOddStock && finalState.node2.stock === targetOddStock;
+      const queueCleared = pendingAfter.length === 0;
+      const clusterOk = clusterCheck.filmsMatch === true && clusterCheck.stockMatch === true && clusterCheck.misplaced === 0;
+      const pass = replayOk && replicasMatch && queueCleared && clusterOk;
+
+      const appliedIds = rec.recovered.filter((r) => r.targetNode === 1 && r.filmId === 1 && r.ok).map((r) => r.logId);
       results.push({
         caseNo: 2,
         run,
         filmId: 1,
+        startedAt,
+        endedAt: new Date().toISOString(),
+        initialState,
+        finalState,
+        clusterCheck,
+        actions: [
+          `Brought Node 1 back ONLINE via POST ${n2Url}/nodes/1/toggle {online:true} (triggers bringOnline + replayNow)`,
+          `Verified replication_log queue cleared via ${n1Url}/nodes/status.json`,
+          `Read film_id=1 directly from Node 1 and Node 2 + verified 3-node fragment check via ${n1Url}/reports/data.json`,
+        ],
+        logTransition: `PENDING (${pendingBefore.map((l) => `log_id=${l.log_id}`).join(', ') || 'none'}) -> APPLIED (${appliedIds.map((id) => `log_id=${id}`).join(', ') || 'none'}); remaining PENDING for N1/film1: ${pendingAfter.length}`,
         pass,
-        detail: `Node 1 recovered; stock=${n1After.stock} (expected ${targetOddStock})`,
+        detail: `Node 1 recovered & replayed log(s) [${appliedIds.join(', ')}]; Node 1 stock=${finalState.node1.stock}, Node 2 stock=${finalState.node2.stock} (expected ${targetOddStock}); 3-node check=${clusterOk ? 'MATCH' : 'MISMATCH'}`,
         durationMs: Date.now() - start,
       });
     }
 
     // --- CASE 3: Node 3 offline -> write even film_id=2 on Node 1 ---
     const targetEvenStock = (base2.stock ?? 10) + run;
+    let case3QueuedLog = null;
     if (opts.cases.includes(3)) {
+      const startedAt = new Date().toISOString();
       const start = Date.now();
+      const statusBefore = await getJson(`${n1Url}/nodes/status.json`);
+      const initialState = await readClusterState(opts.apps, 2, statusBefore.nodes);
+
       await postJson(`${n1Url}/nodes/3/toggle`, { online: false });
       await postForm(`${n1Url}/films/2`, {
         title: base2.title,
@@ -159,39 +320,101 @@ async function executeRun(opts, run) {
         rental_rate: String(base2.rental_rate),
         rental_duration: String(base2.rental_duration),
       });
-      const status = await (await fetch(`${n1Url}/nodes/status.json`)).json();
-      const queued = status.pendingLogs.some((l) => l.target_node === 3 && l.film_id === 2);
+
+      const statusAfter = await getJson(`${n1Url}/nodes/status.json`);
+      case3QueuedLog = statusAfter.pendingLogs.find((l) => l.target_node === 3 && l.film_id === 2) || null;
+      const finalState = await readClusterState(opts.apps, 2, statusAfter.nodes);
+      const centralWriteOk = finalState.node1.up && finalState.node1.stock === targetEvenStock;
+      const fragmentDown = !finalState.node3.up;
+      const pass = Boolean(case3QueuedLog) && centralWriteOk && fragmentDown;
+
       results.push({
         caseNo: 3,
         run,
         filmId: 2,
-        pass: queued,
-        detail: queued ? `Queued PENDING log on Node 1 for target Node 3 (stock=${targetEvenStock})` : 'Missing pending log for Node 3',
+        startedAt,
+        endedAt: new Date().toISOString(),
+        initialState,
+        finalState,
+        actions: [
+          `Simulated crash on Node 3 via POST ${n1Url}/nodes/3/toggle {online:false}`,
+          `Updated film_id=2 via Node 1 (${n1Url}/films/2): stock ${base2.stock} -> ${targetEvenStock}`,
+          `Inspected Node 1 status & replication_log outbox via ${n1Url}/nodes/status.json`,
+        ],
+        logTransition: case3QueuedLog
+          ? `INSERTED PENDING (log_id=${case3QueuedLog.log_id}, stored_on=Node ${case3QueuedLog.stored_on}, origin=Node ${case3QueuedLog.origin_node} -> target=Node ${case3QueuedLog.target_node}, op=${case3QueuedLog.op}, error=${case3QueuedLog.error_msg})`
+          : 'NONE FOUND (expected PENDING log for Node 3)',
+        pass,
+        detail: pass
+          ? `Node 1 accepted local write (stock=${targetEvenStock}) while Node 3 offline; queued PENDING log_id=${case3QueuedLog.log_id} for Node 3`
+          : `Failed Case 3 checks (queued=${Boolean(case3QueuedLog)}, node1Stock=${finalState.node1.stock}, node3Up=${finalState.node3.up})`,
         durationMs: Date.now() - start,
       });
     }
 
     // --- CASE 4: Node 3 recovers -> replays missed write ---
     if (opts.cases.includes(4)) {
+      const startedAt = new Date().toISOString();
       const start = Date.now();
+      const statusBefore = await getJson(`${n1Url}/nodes/status.json`);
+      const initialState = await readClusterState(opts.apps, 2, statusBefore.nodes);
+      const pendingBefore = statusBefore.pendingLogs.filter((l) => l.target_node === 3 && l.film_id === 2);
+
       const rec = await postJson(`${n1Url}/nodes/3/toggle`, { online: true });
-      const n3After = await readFilm(n3Url, 2);
-      const pass = rec.recovered.some((r) => r.targetNode === 3 && r.filmId === 2 && r.ok) && n3After.stock === targetEvenStock;
+      const statusAfter = await getJson(`${n1Url}/nodes/status.json`);
+      const finalState = await readClusterState(opts.apps, 2, statusAfter.nodes);
+      const pendingAfter = statusAfter.pendingLogs.filter((l) => l.target_node === 3 && l.film_id === 2);
+      const clusterCheck = await readClusterCheck(n1Url);
+
+      const replayOk = rec.recovered.some((r) => r.targetNode === 3 && r.filmId === 2 && r.ok);
+      const replicasMatch = finalState.node1.up && finalState.node3.up &&
+        finalState.node1.stock === targetEvenStock && finalState.node3.stock === targetEvenStock;
+      const queueCleared = pendingAfter.length === 0;
+      const clusterOk = clusterCheck.filmsMatch === true && clusterCheck.stockMatch === true && clusterCheck.misplaced === 0;
+      const pass = replayOk && replicasMatch && queueCleared && clusterOk;
+
+      const appliedIds = rec.recovered.filter((r) => r.targetNode === 3 && r.filmId === 2 && r.ok).map((r) => r.logId);
       results.push({
         caseNo: 4,
         run,
         filmId: 2,
+        startedAt,
+        endedAt: new Date().toISOString(),
+        initialState,
+        finalState,
+        clusterCheck,
+        actions: [
+          `Brought Node 3 back ONLINE via POST ${n1Url}/nodes/3/toggle {online:true} (triggers bringOnline + replayNow)`,
+          `Verified replication_log queue cleared via ${n1Url}/nodes/status.json`,
+          `Read film_id=2 directly from Node 1 and Node 3 + verified 3-node fragment check via ${n1Url}/reports/data.json`,
+        ],
+        logTransition: `PENDING (${pendingBefore.map((l) => `log_id=${l.log_id}`).join(', ') || 'none'}) -> APPLIED (${appliedIds.map((id) => `log_id=${id}`).join(', ') || 'none'}); remaining PENDING for N3/film2: ${pendingAfter.length}`,
         pass,
-        detail: `Node 3 recovered; stock=${n3After.stock} (expected ${targetEvenStock})`,
+        detail: `Node 3 recovered & replayed log(s) [${appliedIds.join(', ')}]; Node 1 stock=${finalState.node1.stock}, Node 3 stock=${finalState.node3.stock} (expected ${targetEvenStock}); 3-node check=${clusterOk ? 'MATCH' : 'MISMATCH'}`,
         durationMs: Date.now() - start,
       });
     }
   } finally {
     // Restore nodes online and revert test films back to original stock
     await postJson(`${n2Url}/nodes/1/toggle`, { online: true }).catch(() => {});
+    await postJson(`${n1Url}/nodes/2/toggle`, { online: true }).catch(() => {});
     await postJson(`${n1Url}/nodes/3/toggle`, { online: true }).catch(() => {});
-    if (base1.stock != null) await postForm(`${n1Url}/films/1`, { ...base1, stock: String(base1.stock) }).catch(() => {});
-    if (base2.stock != null) await postForm(`${n1Url}/films/2`, { ...base2, stock: String(base2.stock) }).catch(() => {});
+    if (base1.stock != null) {
+      await postForm(`${n1Url}/films/1`, {
+        title: base1.title,
+        stock: String(base1.stock),
+        rental_rate: String(base1.rental_rate),
+        rental_duration: String(base1.rental_duration),
+      }).catch(() => {});
+    }
+    if (base2.stock != null) {
+      await postForm(`${n1Url}/films/2`, {
+        title: base2.title,
+        stock: String(base2.stock),
+        rental_rate: String(base2.rental_rate),
+        rental_duration: String(base2.rental_duration),
+      }).catch(() => {});
+    }
   }
 
   return results;
@@ -222,22 +445,46 @@ async function main() {
   fs.mkdirSync(opts.out, { recursive: true });
   const jsonlPath = path.join(opts.out, `recovery-${stamp}.jsonl`);
   const mdPath = path.join(opts.out, `recovery-${stamp}.md`);
+  const logPath = opts.log ? path.resolve(opts.log) : null;
+  if (logPath) {
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    fs.writeFileSync(
+      logPath,
+      [
+        `MCO2 STEP 4 — GLOBAL FAILURE & RECOVERY TEST SUITE LOG`,
+        `Started : ${startedAt}`,
+        `Apps    : ${opts.apps.join(', ')}`,
+        `Cases   : ${opts.cases.join(', ')}`,
+        `Runs    : ${opts.runs} per case`,
+        ``,
+      ].join('\n'),
+    );
+  }
 
   const allResults = [];
   for (let run = 1; run <= opts.runs; run++) {
     const runResults = await executeRun(opts, run);
     for (const r of runResults) {
       allResults.push(r);
-      fs.appendFileSync(jsonlPath, `${JSON.stringify({ ...r, at: new Date().toISOString() })}\n`);
+      fs.appendFileSync(jsonlPath, `${JSON.stringify({ ...r, at: r.endedAt || new Date().toISOString() })}\n`);
+      if (logPath) fs.appendFileSync(logPath, formatRunLogEntry(r, opts.runs));
       console.log(`[Run ${run}/${opts.runs}] Case ${r.caseNo}  ${r.pass ? 'PASS' : 'FAIL'} — ${r.detail}`);
     }
   }
 
   fs.writeFileSync(mdPath, toMarkdown(allResults, opts, startedAt));
   const passed = allResults.filter((r) => r.pass).length;
+  const endedAt = new Date().toISOString();
+  if (logPath) {
+    fs.appendFileSync(
+      logPath,
+      `\n================================================================================\nSUITE SUMMARY: ${passed}/${allResults.length} PASSED | Finished: ${endedAt}\n`,
+    );
+  }
   console.log(`\n${passed}/${allResults.length} passed`);
   console.log(`Full log: ${jsonlPath}`);
   console.log(`Summary:  ${mdPath}`);
+  if (logPath) console.log(`Text log: ${logPath}`);
   process.exitCode = passed === allResults.length ? 0 : 1;
 }
 
@@ -248,4 +495,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, toMarkdown };
+module.exports = { parseArgs, toMarkdown, formatRunLogEntry };

@@ -8,7 +8,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test \"test/*.test.js\"",
-    "test:concurrency": "node scripts/concurrency-tests.js"
+    "test:concurrency": "node scripts/concurrency-tests.js",
+    "test:recovery": "node scripts/recovery-tests.js"
   },
   "engines": {
     "node": ">=22"

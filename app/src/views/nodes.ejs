@@ -68,6 +68,7 @@
         <th>Op</th>
         <th>Film ID</th>
         <th>Status</th>
+        <th>Retries</th>
         <th>Error</th>
       </tr>
     </thead>
@@ -80,7 +81,42 @@
           <td><code><%= log.op %></code></td>
           <td><%= log.film_id %></td>
           <td><strong><%= log.status %></strong></td>
+          <td><%= log.retry_count ?? 0 %></td>
           <td><%= log.error_msg || '' %></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+<% } %>
+
+<% if (typeof recentLogs !== 'undefined' && recentLogs.length) { %>
+  <h2>Recent Replication &amp; Recovery History (Last <%= recentLogs.length %>)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Stored On</th>
+        <th>Log ID</th>
+        <th>Origin &rarr; Target</th>
+        <th>Op</th>
+        <th>Film ID</th>
+        <th>Status</th>
+        <th>Retries</th>
+        <th>Created</th>
+        <th>Applied</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% recentLogs.forEach((log) => { %>
+        <tr>
+          <td>Node <%= log.stored_on %></td>
+          <td><%= log.log_id %></td>
+          <td>Node <%= log.origin_node %> &rarr; Node <%= log.target_node %></td>
+          <td><code><%= log.op %></code></td>
+          <td><%= log.film_id %></td>
+          <td><strong><%= log.status %></strong></td>
+          <td><%= log.retry_count ?? 0 %></td>
+          <td><%= log.created_at ? new Date(log.created_at).toISOString().replace('T', ' ').slice(0, 19) : '—' %></td>
+          <td><%= log.applied_at ? new Date(log.applied_at).toISOString().replace('T', ' ').slice(0, 19) : '—' %></td>
         </tr>
       <% }) %>
     </tbody>

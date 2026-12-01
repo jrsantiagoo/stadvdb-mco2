@@ -1,0 +1,585 @@
+MCO2 STEP 3 — CONCURRENCY TEST SUITE LOG
+Started : 2026-12-01T07:52:14.183Z
+Apps    : http://103.231.240.136:10175, http://103.231.240.136:10176, http://103.231.240.136:10177
+Cases   : 1, 2, 3
+Levels  : READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE
+Runs    : 3 per (case, isolation level) | Films: 1, 2 | Hold: 1500 ms
+================================================================================
+[Case 1: Concurrent reads] Isolation: READ UNCOMMITTED | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:14.186Z
+  End Time    : 2026-12-01T07:52:15.985Z (Duration: 1705 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: READ UNCOMMITTED | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:15.987Z
+  End Time    : 2026-12-01T07:52:17.784Z (Duration: 1706 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 2, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: READ UNCOMMITTED | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:52:17.785Z
+  End Time    : 2026-12-01T07:52:19.633Z (Duration: 1704 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: READ COMMITTED | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:19.634Z
+  End Time    : 2026-12-01T07:52:21.408Z (Duration: 1703 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: READ COMMITTED | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:21.409Z
+  End Time    : 2026-12-01T07:52:23.208Z (Duration: 1705 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 2, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: READ COMMITTED | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:52:23.209Z
+  End Time    : 2026-12-01T07:52:24.988Z (Duration: 1705 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: REPEATABLE READ | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:24.989Z
+  End Time    : 2026-12-01T07:52:26.780Z (Duration: 1703 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: REPEATABLE READ | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:26.781Z
+  End Time    : 2026-12-01T07:52:28.562Z (Duration: 1705 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 2, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: REPEATABLE READ | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:52:28.563Z
+  End Time    : 2026-12-01T07:52:30.338Z (Duration: 1704 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: SERIALIZABLE | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:30.339Z
+  End Time    : 2026-12-01T07:52:32.138Z (Duration: 1703 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: SERIALIZABLE | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:32.139Z
+  End Time    : 2026-12-01T07:52:33.920Z (Duration: 1706 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 2, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 1: Concurrent reads] Isolation: SERIALIZABLE | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:52:33.922Z
+  End Time    : 2026-12-01T07:52:35.707Z (Duration: 1705 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 3, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Expected Stock: unchanged (read-only)
+  Anomalies     : none
+  Findings      : T1 read the same value twice (10). ; T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 10.
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: READ UNCOMMITTED | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:35.708Z
+  End Time    : 2026-12-01T07:52:37.671Z (Duration: 1807 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 15] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[15, 15] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : non-repeatable-read, dirty-read
+  Findings      : T2 read stock = 10, then 15 in the same transaction (non-repeatable read). ; T3 read stock = 15 before T1 committed (dirty read). ; T3 read the same value twice (15). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: READ UNCOMMITTED | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:37.672Z
+  End Time    : 2026-12-01T07:52:39.582Z (Duration: 1805 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 3, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 15] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[15, 15] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: N/A (not in fragment) | Node 3: stock=15
+  Expected Stock: 15
+  Anomalies     : non-repeatable-read, dirty-read
+  Findings      : T2 read stock = 10, then 15 in the same transaction (non-repeatable read). ; T3 read stock = 15 before T1 committed (dirty read). ; T3 read the same value twice (15). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: READ UNCOMMITTED | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:52:39.582Z
+  End Time    : 2026-12-01T07:52:41.542Z (Duration: 1805 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 15] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[15, 15] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : non-repeatable-read, dirty-read
+  Findings      : T2 read stock = 10, then 15 in the same transaction (non-repeatable read). ; T3 read stock = 15 before T1 committed (dirty read). ; T3 read the same value twice (15). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: READ COMMITTED | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:41.543Z
+  End Time    : 2026-12-01T07:52:43.518Z (Duration: 1806 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 15] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[10, 15] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : non-repeatable-read
+  Findings      : T2 read stock = 10, then 15 in the same transaction (non-repeatable read). ; T3 read stock = 10, then 15 in the same transaction (non-repeatable read). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: READ COMMITTED | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:43.519Z
+  End Time    : 2026-12-01T07:52:45.416Z (Duration: 1805 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 3, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 15] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[10, 15] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: N/A (not in fragment) | Node 3: stock=15
+  Expected Stock: 15
+  Anomalies     : non-repeatable-read
+  Findings      : T2 read stock = 10, then 15 in the same transaction (non-repeatable read). ; T3 read stock = 10, then 15 in the same transaction (non-repeatable read). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: READ COMMITTED | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:52:45.417Z
+  End Time    : 2026-12-01T07:52:47.764Z (Duration: 1804 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 15] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[10, 15] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : non-repeatable-read
+  Findings      : T2 read stock = 10, then 15 in the same transaction (non-repeatable read). ; T3 read stock = 10, then 15 in the same transaction (non-repeatable read). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: REPEATABLE READ | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:47.765Z
+  End Time    : 2026-12-01T07:52:49.701Z (Duration: 1805 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : none
+  Findings      : T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: REPEATABLE READ | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:49.702Z
+  End Time    : 2026-12-01T07:52:51.588Z (Duration: 1807 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 3, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: N/A (not in fragment) | Node 3: stock=15
+  Expected Stock: 15
+  Anomalies     : none
+  Findings      : T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: REPEATABLE READ | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:52:51.589Z
+  End Time    : 2026-12-01T07:52:53.469Z (Duration: 1805 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[10, 10] | status=committed
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : none
+  Findings      : T2 read the same value twice (10). ; T3 read the same value twice (10). ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: SERIALIZABLE | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:52:53.470Z
+  End Time    : 2026-12-01T07:52:56.979Z (Duration: 3313 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[15, 15] | status=committed [readWait=1508ms]
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : blocked
+  Findings      : T2 read the same value twice (10). ; T3 read the same value twice (15). ; T3 waited 1508 ms for a row lock on Node 1 before reading. ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: SERIALIZABLE | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:52:56.980Z
+  End Time    : 2026-12-01T07:53:00.422Z (Duration: 3315 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 3, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 3): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[15, 15] | status=committed [readWait=1510ms]
+  Final State   : Node 1: stock=15 | Node 2: N/A (not in fragment) | Node 3: stock=15
+  Expected Stock: 15
+  Anomalies     : blocked
+  Findings      : T2 read the same value twice (10). ; T3 read the same value twice (15). ; T3 waited 1510 ms for a row lock on Node 1 before reading. ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 2: One write, concurrent reads] Isolation: SERIALIZABLE | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:53:00.424Z
+  End Time    : 2026-12-01T07:53:03.815Z (Duration: 3311 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 2, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 2): READ | reads=[10, 10] | status=committed
+    - T3 (origin=Node 1, exec=Node 1): READ | reads=[15, 15] | status=committed [readWait=1506ms]
+  Final State   : Node 1: stock=15 | Node 2: stock=15 | Node 3: N/A (not in fragment)
+  Expected Stock: 15
+  Anomalies     : blocked
+  Findings      : T2 read the same value twice (10). ; T3 read the same value twice (15). ; T3 waited 1506 ms for a row lock on Node 1 before reading. ; All replicas agree: stock = 15. ; Final state matches every committed write (stock = 15).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: READ UNCOMMITTED | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:53:03.816Z
+  End Time    : 2026-12-01T07:53:08.448Z (Duration: 4536 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[15] | status=committed [writeWait=1207ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[15] | status=committed [writeWait=2413ms]
+  Final State   : Node 1: stock=14 | Node 2: stock=14 | Node 3: N/A (not in fragment)
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1207 ms for a row lock on Node 1 before writing. ; T3 waited 2413 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: READ UNCOMMITTED | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:53:08.449Z
+  End Time    : 2026-12-01T07:53:13.070Z (Duration: 4526 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 1): UPDATE (-3) | reads=[15] | status=committed [writeWait=1206ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[15] | status=committed [writeWait=2413ms]
+  Final State   : Node 1: stock=14 | Node 2: N/A (not in fragment) | Node 3: stock=14
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1206 ms for a row lock on Node 1 before writing. ; T3 waited 2413 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: READ UNCOMMITTED | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:53:13.071Z
+  End Time    : 2026-12-01T07:53:17.718Z (Duration: 4526 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[15] | status=committed [writeWait=1206ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[15] | status=committed [writeWait=2413ms]
+  Final State   : Node 1: stock=14 | Node 2: stock=14 | Node 3: N/A (not in fragment)
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1206 ms for a row lock on Node 1 before writing. ; T3 waited 2413 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: READ COMMITTED | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:53:17.719Z
+  End Time    : 2026-12-01T07:53:22.347Z (Duration: 4524 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[10] | status=committed [writeWait=1205ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[10] | status=committed [writeWait=2414ms]
+  Final State   : Node 1: stock=14 | Node 2: stock=14 | Node 3: N/A (not in fragment)
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1205 ms for a row lock on Node 1 before writing. ; T3 waited 2414 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: READ COMMITTED | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:53:22.348Z
+  End Time    : 2026-12-01T07:53:27.047Z (Duration: 4524 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 1): UPDATE (-3) | reads=[10] | status=committed [writeWait=1206ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[10] | status=committed [writeWait=2411ms]
+  Final State   : Node 1: stock=14 | Node 2: N/A (not in fragment) | Node 3: stock=14
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1206 ms for a row lock on Node 1 before writing. ; T3 waited 2411 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: READ COMMITTED | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:53:27.048Z
+  End Time    : 2026-12-01T07:53:32.132Z (Duration: 4526 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[10] | status=committed [writeWait=1207ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[10] | status=committed [writeWait=2414ms]
+  Final State   : Node 1: stock=14 | Node 2: stock=14 | Node 3: N/A (not in fragment)
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1207 ms for a row lock on Node 1 before writing. ; T3 waited 2414 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: REPEATABLE READ | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:53:32.134Z
+  End Time    : 2026-12-01T07:53:36.811Z (Duration: 4526 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[10] | status=committed [writeWait=1207ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[10] | status=committed [writeWait=2413ms]
+  Final State   : Node 1: stock=14 | Node 2: stock=14 | Node 3: N/A (not in fragment)
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1207 ms for a row lock on Node 1 before writing. ; T3 waited 2413 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: REPEATABLE READ | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:53:36.813Z
+  End Time    : 2026-12-01T07:53:41.485Z (Duration: 4524 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 1): UPDATE (-3) | reads=[10] | status=committed [writeWait=1205ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[10] | status=committed [writeWait=2410ms]
+  Final State   : Node 1: stock=14 | Node 2: N/A (not in fragment) | Node 3: stock=14
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1205 ms for a row lock on Node 1 before writing. ; T3 waited 2410 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: REPEATABLE READ | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:53:41.487Z
+  End Time    : 2026-12-01T07:53:46.105Z (Duration: 4525 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[10] | status=committed [writeWait=1206ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[10] | status=committed [writeWait=2411ms]
+  Final State   : Node 1: stock=14 | Node 2: stock=14 | Node 3: N/A (not in fragment)
+  Expected Stock: 14
+  Anomalies     : blocked
+  Findings      : T2 waited 1206 ms for a row lock on Node 1 before writing. ; T3 waited 2411 ms for a row lock on Node 1 before writing. ; All replicas agree: stock = 14. ; Final state matches every committed write (stock = 14).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: SERIALIZABLE | Run 1/3 | Film ID: 1
+  Coordinator : Node 1 (http://103.231.240.136:10175)
+  Start Time  : 2026-12-01T07:53:46.106Z
+  End Time    : 2026-12-01T07:53:49.326Z (Duration: 3018 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[15] | status=committed [readWait=1207ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[15] | status=failed (ER_LOCK_DEADLOCK) [readWait=907ms]
+  Final State   : Node 1: stock=12 | Node 2: stock=12 | Node 3: N/A (not in fragment)
+  Expected Stock: 12
+  Anomalies     : blocked, failed
+  Findings      : T2 waited 1207 ms for a row lock on Node 1 before reading. ; T3 waited 907 ms for a row lock on Node 1 before reading. ; T3 failed and was rolled back (deadlock). ; All replicas agree: stock = 12. ; Final state matches every committed write (stock = 12).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: SERIALIZABLE | Run 2/3 | Film ID: 2
+  Coordinator : Node 2 (http://103.231.240.136:10176)
+  Start Time  : 2026-12-01T07:53:49.327Z
+  End Time    : 2026-12-01T07:53:52.500Z (Duration: 3022 ms)
+  Initial State : Node 1: stock=10 | Node 2: N/A (not in fragment) | Node 3: stock=10
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 3, exec=Node 1): UPDATE (-3) | reads=[15] | status=committed [readWait=1210ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[15] | status=failed (ER_LOCK_DEADLOCK) [readWait=908ms]
+  Final State   : Node 1: stock=12 | Node 2: N/A (not in fragment) | Node 3: stock=12
+  Expected Stock: 12
+  Anomalies     : blocked, failed
+  Findings      : T2 waited 1210 ms for a row lock on Node 1 before reading. ; T3 waited 908 ms for a row lock on Node 1 before reading. ; T3 failed and was rolled back (deadlock). ; All replicas agree: stock = 12. ; Final state matches every committed write (stock = 12).
+  Restored Film : yes
+  Verdict       : PASS
+================================================================================
+[Case 3: Concurrent writes] Isolation: SERIALIZABLE | Run 3/3 | Film ID: 1
+  Coordinator : Node 3 (http://103.231.240.136:10177)
+  Start Time  : 2026-12-01T07:53:52.501Z
+  End Time    : 2026-12-01T07:53:55.591Z (Duration: 3024 ms)
+  Initial State : Node 1: stock=10 | Node 2: stock=10 | Node 3: N/A (not in fragment)
+  Transactions  :
+    - T1 (origin=Node 1, exec=Node 1): UPDATE (+5) | reads=[10] | status=committed
+    - T2 (origin=Node 2, exec=Node 1): UPDATE (-3) | reads=[15] | status=committed [readWait=1209ms]
+    - T3 (origin=Node 1, exec=Node 1): UPDATE (+2) | reads=[15] | status=failed (ER_LOCK_DEADLOCK) [readWait=912ms]
+  Final State   : Node 1: stock=12 | Node 2: stock=12 | Node 3: N/A (not in fragment)
+  Expected Stock: 12
+  Anomalies     : blocked, failed
+  Findings      : T2 waited 1209 ms for a row lock on Node 1 before reading. ; T3 waited 912 ms for a row lock on Node 1 before reading. ; T3 failed and was rolled back (deadlock). ; All replicas agree: stock = 12. ; Final state matches every committed write (stock = 12).
+  Restored Film : yes
+  Verdict       : PASS
+
+================================================================================
+SUITE SUMMARY: 36/36 PASSED | Finished: 2026-12-01T07:53:55.594Z

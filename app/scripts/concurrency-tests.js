@@ -52,6 +52,7 @@ function parseArgs(argv) {
     films: [1, 2],
     hold: 1500,
     out: 'test-logs',
+    log: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i].replace(/^--/, '');
@@ -67,6 +68,7 @@ function parseArgs(argv) {
       case 'films': opts.films = list.map(Number); break;
       case 'hold': opts.hold = Number(value); break;
       case 'out': opts.out = value; break;
+      case 'log': opts.log = value; break;
     }
   }
   if (opts.cases.some((c) => !CASE_NAMES[c])) throw new Error('--cases must be from 1, 2, 3');
@@ -109,14 +111,17 @@ async function postJson(url, body) {
 }
 
 // Reduces one app response to the facts the summary needs.
-function summarise(item, response) {
+function summarise(item, response, { startedAt = null, endedAt = null } = {}) {
   const run = response.runs[0];
   const issues = run.findings.filter((f) => f.level !== 'ok');
   // A failed restore doesn't fail the test, but the film's data may have changed.
   const unrestored = (response.restored || []).filter((r) => !r.ok);
   const restoreNotes = unrestored.map((r) => `Film ${item.filmId} was not restored on Node ${r.nodeId} (${r.error}).`);
+  const toStockMap = (list) => Object.fromEntries((list || []).map((r) => [`node${r.nodeId}`, r.up ? (r.row ? r.row.stock : null) : 'down']));
   return {
     ...item,
+    startedAt,
+    endedAt,
     servedBy: response.servedBy,
     pass: run.consistent,
     anomalies: [...new Set([...issues.map((f) => f.kind), ...(unrestored.length ? ['restore-failed'] : [])])],
@@ -132,15 +137,59 @@ function summarise(item, response) {
       status: t.status,
       error: t.error,
       waitedMs: t.waitedMs,
+      readWaitMs: t.readWaitMs,
     })),
-    finalStock: Object.fromEntries(run.after.map((r) => [`node${r.nodeId}`, r.up ? (r.row ? r.row.stock : null) : 'down'])),
+    initialStock: toStockMap(run.before),
+    finalStock: toStockMap(run.after),
     expected: run.expected,
     durationMs: run.durationMs,
   };
 }
 
-function failure(item, err) {
-  return { ...item, pass: false, error: err.message, anomalies: ['request-failed'], findings: [err.message], transactions: [], finalStock: {} };
+function failure(item, err, { startedAt = null, endedAt = null } = {}) {
+  return { ...item, startedAt, endedAt, pass: false, error: err.message, anomalies: ['request-failed'], findings: [err.message], transactions: [], initialStock: {}, finalStock: {} };
+}
+
+function formatThreeNodeState(stockMap, filmId) {
+  const frag = filmId % 2 === 1 ? 2 : 3;
+  const fmt = (n) => {
+    if (n !== 1 && n !== frag) return 'N/A (not in fragment)';
+    const val = stockMap?.[`node${n}`];
+    if (val === undefined) return 'unknown';
+    if (val === null) return 'deleted';
+    return val === 'down' ? 'OFFLINE' : `stock=${val}`;
+  };
+  return `Node 1: ${fmt(1)} | Node 2: ${fmt(2)} | Node 3: ${fmt(3)}`;
+}
+
+function formatRunLogEntry(r, totalRuns) {
+  const lines = [
+    `================================================================================`,
+    `[Case ${r.caseNo}: ${CASE_NAMES[r.caseNo]}] Isolation: ${r.level} | Run ${r.run}/${totalRuns} | Film ID: ${r.filmId}`,
+    `  Coordinator : Node ${r.servedBy ?? '?'} (${r.app})`,
+    `  Start Time  : ${r.startedAt ?? 'n/a'}`,
+    `  End Time    : ${r.endedAt ?? 'n/a'} (Duration: ${r.durationMs ?? 'n/a'} ms)`,
+    `  Initial State : ${formatThreeNodeState(r.initialStock, r.filmId)}`,
+    `  Transactions  :`,
+  ];
+  if (r.transactions.length) {
+    for (const t of r.transactions) {
+      const opDesc = t.op === 'update' ? `UPDATE (${t.delta >= 0 ? '+' : ''}${t.delta})` : t.op.toUpperCase();
+      const waitDesc = t.waitedMs > 50 ? ` [writeWait=${t.waitedMs}ms]` : t.readWaitMs > 50 ? ` [readWait=${t.readWaitMs}ms]` : '';
+      lines.push(`    - T${t.tx} (origin=Node ${t.origin}, exec=Node ${t.dbNode ?? '?'}): ${opDesc} | reads=[${t.reads.map((v) => v ?? 'null').join(', ')}] | status=${t.status}${t.error ? ` (${t.error})` : ''}${waitDesc}`);
+    }
+  } else {
+    lines.push(`    - Error: ${r.error}`);
+  }
+  lines.push(`  Final State   : ${formatThreeNodeState(r.finalStock, r.filmId)}`);
+  lines.push(`  Expected Stock: ${r.expected === undefined ? 'unchanged (read-only)' : r.expected ?? 'deleted'}`);
+  lines.push(`  Anomalies     : ${r.anomalies.length ? r.anomalies.join(', ') : 'none'}`);
+  if (r.findings.length) {
+    lines.push(`  Findings      : ${r.findings.join(' ; ')}`);
+  }
+  lines.push(`  Restored Film : ${r.restored === null ? 'n/a' : r.restored ? 'yes' : 'partial/failed'}`);
+  lines.push(`  Verdict       : ${r.pass ? 'PASS' : 'FAIL'}`);
+  return `${lines.join('\n')}\n`;
 }
 
 // ---------- report ----------
@@ -209,11 +258,28 @@ async function main() {
   fs.mkdirSync(opts.out, { recursive: true });
   const jsonlPath = path.join(opts.out, `concurrency-${stamp}.jsonl`);
   const mdPath = path.join(opts.out, `concurrency-${stamp}.md`);
+  const logPath = opts.log ? path.resolve(opts.log) : null;
+  if (logPath) {
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    fs.writeFileSync(
+      logPath,
+      [
+        `MCO2 STEP 3 — CONCURRENCY TEST SUITE LOG`,
+        `Started : ${startedAt}`,
+        `Apps    : ${opts.apps.join(', ')}`,
+        `Cases   : ${opts.cases.join(', ')}`,
+        `Levels  : ${opts.levels.join(', ')}`,
+        `Runs    : ${opts.runs} per (case, isolation level) | Films: ${opts.films.join(', ')} | Hold: ${opts.hold} ms`,
+        ``,
+      ].join('\n'),
+    );
+  }
 
   console.log(`Running ${items.length} scenarios (${opts.cases.length} cases × ${opts.levels.length} levels × ${opts.runs} runs)\n`);
   const results = [];
   for (const [i, item] of items.entries()) {
     const label = `[${String(i + 1).padStart(2)}/${items.length}] Case ${item.caseNo} · ${item.level.padEnd(16)} · run ${item.run} · film ${item.filmId}`;
+    const runStart = new Date().toISOString();
     let result;
     try {
       const response = await postJson(`${item.app}/concurrency/run.json`, {
@@ -222,20 +288,29 @@ async function main() {
         isolationLevel: item.level,
         holdMs: opts.hold,
       });
-      result = summarise(item, response);
+      result = summarise(item, response, { startedAt: runStart, endedAt: new Date().toISOString() });
     } catch (err) {
-      result = failure(item, err);
+      result = failure(item, err, { startedAt: runStart, endedAt: new Date().toISOString() });
     }
     results.push(result);
-    fs.appendFileSync(jsonlPath, `${JSON.stringify({ ...result, at: new Date().toISOString() })}\n`);
+    fs.appendFileSync(jsonlPath, `${JSON.stringify({ ...result, at: result.endedAt })}\n`);
+    if (logPath) fs.appendFileSync(logPath, formatRunLogEntry(result, opts.runs));
     console.log(`${label}  ${result.pass ? 'PASS' : 'FAIL'}${result.anomalies.length ? `  (${result.anomalies.join(', ')})` : ''}`);
   }
 
   fs.writeFileSync(mdPath, toMarkdown(results, opts, startedAt));
   const passed = results.filter((r) => r.pass).length;
+  const endedAt = new Date().toISOString();
+  if (logPath) {
+    fs.appendFileSync(
+      logPath,
+      `\n================================================================================\nSUITE SUMMARY: ${passed}/${results.length} PASSED | Finished: ${endedAt}\n`,
+    );
+  }
   console.log(`\n${passed}/${results.length} passed`);
   console.log(`Full log: ${jsonlPath}`);
   console.log(`Summary:  ${mdPath}`);
+  if (logPath) console.log(`Text log: ${logPath}`);
   process.exitCode = passed === results.length ? 0 : 1;
 }
 
@@ -246,4 +321,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseArgs, plan, summarise, aggregate, toMarkdown };
+module.exports = { parseArgs, plan, summarise, aggregate, toMarkdown, formatRunLogEntry };
