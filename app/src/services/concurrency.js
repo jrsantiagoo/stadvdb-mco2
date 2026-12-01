@@ -1,19 +1,18 @@
 // Concurrency scenarios for Step 3 (Cases 1–3).
 //
 // A scenario is a set of transactions on one film. Each transaction starts at
-// its own node and runs on the first reachable node holding the film (the same
-// routing as the rest of the app). All transactions start together, and pauses
-// inside them force them to overlap. Every step is timestamped so the page can
-// show the schedule and flag anomalies.
-//
-// Writes are copied to the other node with the app's replicate(), so this keeps
-// working unchanged when Member 3 replaces the replication module.
+// its own node and is routed like the rest of the app: a reader runs on the
+// nearest node holding the film, a writer runs on Node 1 (the primary copy, or
+// the fragment if Node 1 is down) and copies its change to the other node
+// before it commits. All transactions start together, and pauses inside them
+// force them to overlap. Every step is timestamped so the page can show the
+// schedule and flag anomalies.
 
 const { performance } = require('perf_hooks');
 const config = require('../config');
 const { getPool, isConnectionError } = require('../db/pools');
-const { accessOrder, nodesHolding, fragmentNodeFor } = require('../db/fragment');
-const { replicate } = require('./replication');
+const { accessOrder, writeOrder, nodesHolding, fragmentNodeFor } = require('../db/fragment');
+const { prepareReplication } = require('./replication');
 
 const OPS = ['read', 'update', 'delete'];
 const WRITE_MODES = ['atomic', 'read-modify-write'];
@@ -181,8 +180,9 @@ async function runTransaction(n, tx, ctx) {
   await sleep(tx.startMs);
 
   let conn;
+  let replication; // handle from prepareReplication, for writes
   try {
-    const connected = await connectFirst(accessOrder(filmId, tx.origin));
+    const connected = await connectFirst(tx.op === 'read' ? accessOrder(filmId, tx.origin) : writeOrder(filmId));
     conn = connected.conn;
     result.dbNode = connected.nodeId;
     for (const s of connected.skipped) log(n, 'info', `Node ${s.nodeId} unreachable (${s.error})`);
@@ -245,12 +245,21 @@ async function runTransaction(n, tx, ctx) {
       result.endT = now();
       log(n, 'rollback', 'ROLLBACK');
     } else {
+      // Copy a write to the other node while this transaction still holds the
+      // row lock, so concurrent writers reach every copy in the same order.
+      if (tx.op !== 'read' && (tx.op === 'delete' || result.film)) {
+        replication = await prepareReplication(conn, { op: tx.op, filmId, film: result.film, origin: result.dbNode });
+        for (const r of replication.results) {
+          log(n, 'replicate', `Node ${r.nodeId} unreachable (${r.error}): change logged for recovery`);
+        }
+      }
       await conn.commit();
       result.status = 'committed';
       result.endT = now();
       log(n, 'commit', 'COMMIT');
     }
   } catch (err) {
+    if (replication) await replication.abort();
     if (conn) {
       try {
         await conn.rollback();
@@ -266,12 +275,11 @@ async function runTransaction(n, tx, ctx) {
     if (conn) conn.release();
   }
 
-  // Replicate only committed writes that changed something.
-  if (result.status === 'committed' && tx.op !== 'read' && (tx.op === 'delete' || result.film)) {
-    const replication = await replicate({ op: tx.op, filmId, film: result.film, origin: result.dbNode });
-    result.replication = replication;
-    for (const r of replication) {
-      log(n, 'replicate', r.ok ? `Replicated to Node ${r.nodeId}` : `Replication to Node ${r.nodeId} failed (${r.error})`);
+  if (replication && result.status === 'committed') {
+    const loggedEarly = replication.results.length;
+    result.replication = await replication.commit();
+    for (const r of result.replication.slice(loggedEarly)) {
+      log(n, 'replicate', r.ok ? `Replicated to Node ${r.nodeId}` : `Replication to Node ${r.nodeId} failed (${r.error})${r.logged ? ': logged for recovery' : ''}`);
     }
   }
   return result;
@@ -314,7 +322,7 @@ function analyse({ transactions, before, after, baseline }) {
       add('failed', 'warn', `T${t.tx} failed and was rolled back (${why}).`);
     }
     for (const r of t.replication || []) {
-      if (!r.ok) add('replication-failed', 'warn', `T${t.tx}'s change was not replicated to Node ${r.nodeId} (${r.error}).`);
+      if (!r.ok) add('replication-failed', 'warn', `T${t.tx}'s change was not replicated to Node ${r.nodeId} (${r.error})${r.logged ? '; it is logged and will be copied when the node is back' : ''}.`);
     }
   }
 

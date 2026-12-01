@@ -7,7 +7,9 @@ const router = express.Router();
 function writeNotice(action, filmId, { writtenTo, replication }) {
   const parts = [`Film ${filmId} ${action} on Node ${writtenTo}.`];
   for (const r of replication) {
-    parts.push(r.ok ? `Replicated to Node ${r.nodeId}.` : `Not replicated to Node ${r.nodeId} (${r.error}).`);
+    if (r.ok) parts.push(`Replicated to Node ${r.nodeId}.`);
+    else if (r.logged) parts.push(`Node ${r.nodeId} is unreachable (${r.error}), so the change is queued and will be copied when it is back.`);
+    else parts.push(`Not replicated to Node ${r.nodeId} (${r.error}).`);
   }
   return parts.join(' ');
 }

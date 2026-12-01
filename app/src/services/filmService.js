@@ -3,9 +3,9 @@
 // tries the next node holding the data when one is unreachable.
 
 const config = require('../config');
-const { getPool, withTransaction, isConnectionError } = require('../db/pools');
-const { CENTRAL, accessOrder } = require('../db/fragment');
-const { replicate } = require('./replication');
+const { getPool, isConnectionError } = require('../db/pools');
+const { CENTRAL, accessOrder, writeOrder } = require('../db/fragment');
+const { replicatedWrite } = require('./replication');
 
 const LOCAL = config.nodeId;
 const PAGE_SIZE = 20;
@@ -150,9 +150,9 @@ async function listFilms({ q = '', page = 1 } = {}) {
 }
 
 // ---------- writes ----------
-// Each write commits on the first reachable node holding the row (this node
-// first if it holds it, else central), then replicate() copies the change to
-// the other node holding the row.
+// Each write runs on Node 1 (the primary copy), or on the fragment node if
+// Node 1 is down, and is copied to the other node before it commits (see
+// services/replication.js).
 
 async function nextFilmId() {
   const { result } = await withFailover([CENTRAL, 2, 3], async (n) => {
@@ -169,8 +169,8 @@ async function createFilm(body) {
   const film = parseFilm(body);
   if (film.film_id == null) film.film_id = await nextFilmId();
 
-  const { nodeId } = await withFailover(accessOrder(film.film_id, LOCAL), (n) =>
-    withTransaction(n, async (conn) => {
+  const { result } = await withFailover(writeOrder(film.film_id), (n) =>
+    replicatedWrite(n, async (conn) => {
       try {
         await conn.execute(
           `INSERT INTO film (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`,
@@ -180,38 +180,38 @@ async function createFilm(body) {
         if (err.code === 'ER_DUP_ENTRY') throw new ValidationError({ film_id: `Film ID ${film.film_id} already exists.` });
         throw err;
       }
+      return { op: 'insert', filmId: film.film_id, film };
     }),
   );
-  const replication = await replicate({ op: 'insert', filmId: film.film_id, film, origin: nodeId });
-  return { film, writtenTo: nodeId, replication };
+  return { film, writtenTo: result.nodeId, replication: result.replication };
 }
 
 async function updateFilm(filmId, body) {
   const film = { ...parseFilm(body), film_id: filmId };
 
-  const { nodeId } = await withFailover(accessOrder(filmId, LOCAL), (n) =>
-    withTransaction(n, async (conn) => {
+  const { result } = await withFailover(writeOrder(filmId), (n) =>
+    replicatedWrite(n, async (conn) => {
       const [rows] = await conn.execute('SELECT film_id FROM film WHERE film_id = ? FOR UPDATE', [filmId]);
       if (!rows.length) throw new NotFoundError(`Film ${filmId} not found`);
       await conn.execute(
         'UPDATE film SET title = ?, stock = ?, rental_rate = ?, rental_duration = ? WHERE film_id = ?',
         [film.title, film.stock, film.rental_rate, film.rental_duration, filmId],
       );
+      return { op: 'update', filmId, film };
     }),
   );
-  const replication = await replicate({ op: 'update', filmId, film, origin: nodeId });
-  return { film, writtenTo: nodeId, replication };
+  return { film, writtenTo: result.nodeId, replication: result.replication };
 }
 
 async function deleteFilm(filmId) {
-  const { nodeId } = await withFailover(accessOrder(filmId, LOCAL), (n) =>
-    withTransaction(n, async (conn) => {
+  const { result } = await withFailover(writeOrder(filmId), (n) =>
+    replicatedWrite(n, async (conn) => {
       const [res] = await conn.execute('DELETE FROM film WHERE film_id = ?', [filmId]);
       if (!res.affectedRows) throw new NotFoundError(`Film ${filmId} not found`);
+      return { op: 'delete', filmId };
     }),
   );
-  const replication = await replicate({ op: 'delete', filmId, origin: nodeId });
-  return { writtenTo: nodeId, replication };
+  return { writtenTo: result.nodeId, replication: result.replication };
 }
 
 module.exports = {

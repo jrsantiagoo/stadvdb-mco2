@@ -100,4 +100,8 @@ async function closeAll() {
   await Promise.all(Object.values(pools).map((p) => p.end()));
 }
 
-module.exports = { getPool, withTransaction, isConnectionError, ping, closeAll, setNodeOnline, isSimulatedDown };
+function simulatedDownNodes() {
+  return [...simulatedDown].sort();
+}
+
+module.exports = { getPool, withTransaction, isConnectionError, ping, closeAll, setNodeOnline, isSimulatedDown, simulatedDownNodes };

@@ -3,6 +3,8 @@ const express = require('express');
 const config = require('./config');
 const { closeAll } = require('./db/pools');
 const { NotFoundError, AllNodesDownError } = require('./services/filmService');
+const { startAutoReplay } = require('./services/replication');
+const { syncFromPeers } = require('./services/crashSimulation');
 
 const app = express();
 
@@ -50,6 +52,10 @@ app.use((err, req, res, _next) => {
 
 const server = app.listen(config.port, () => {
   console.log(`Node ${config.nodeId} app listening on http://localhost:${config.port} (isolation: ${config.isolationLevel})`);
+  // Pick up crashes simulated while this app was down, then keep retrying
+  // replication that failed earlier.
+  syncFromPeers().catch(() => {});
+  startAutoReplay();
 });
 
 function shutdown() {

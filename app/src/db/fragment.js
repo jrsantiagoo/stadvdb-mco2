@@ -36,4 +36,11 @@ function accessOrder(filmId, localNode) {
     : holders;
 }
 
-module.exports = { CENTRAL, fragmentNodeFor, nodesHolding, accessOrder, FRAGMENT_PREDICATE };
+// Order to try nodes in for a write: always the central node first (the
+// primary copy), so every write to a film queues on the same row lock. The
+// fragment node is used only when the central node is down.
+function writeOrder(filmId) {
+  return [CENTRAL, fragmentNodeFor(filmId)];
+}
+
+module.exports = { CENTRAL, fragmentNodeFor, nodesHolding, accessOrder, writeOrder, FRAGMENT_PREDICATE };

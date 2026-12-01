@@ -35,11 +35,31 @@ function nodeConfig(id) {
   };
 }
 
+const port = Number(process.env.PORT || 3000);
+const nodes = { 1: nodeConfig(1), 2: nodeConfig(2), 3: nodeConfig(3) };
+
+// The other nodes' apps, so a simulated crash can be announced to all of them.
+// APPn_URL overrides; otherwise assume each app runs on its node's DB host with
+// the same PORT as this one.
+function peerApps(env = process.env) {
+  return [1, 2, 3]
+    .filter((id) => id !== nodeId)
+    .map((id) => ({ nodeId: id, url: (env[`APP${id}_URL`] || `http://${nodes[id].host}:${port}`).replace(/\/+$/, '') }));
+}
+
+// How often each app retries pending replication (ms). 0 turns it off.
+const recoveryIntervalMs = Number(process.env.RECOVERY_INTERVAL_MS ?? 5000);
+if (!Number.isInteger(recoveryIntervalMs) || recoveryIntervalMs < 0) {
+  throw new Error('RECOVERY_INTERVAL_MS must be a whole number of milliseconds, 0 to turn it off');
+}
+
 module.exports = {
   nodeId,
-  port: Number(process.env.PORT || 3000),
+  port,
   isolationLevel,
   ISOLATION_LEVELS,
   lockWaitTimeout,
-  nodes: { 1: nodeConfig(1), 2: nodeConfig(2), 3: nodeConfig(3) },
+  recoveryIntervalMs,
+  nodes,
+  peerApps,
 };
