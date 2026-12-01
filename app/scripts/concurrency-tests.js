@@ -147,7 +147,7 @@ function summarise(item, response, { startedAt = null, endedAt = null } = {}) {
 }
 
 function failure(item, err, { startedAt = null, endedAt = null } = {}) {
-  return { ...item, startedAt, endedAt, pass: false, error: err.message, anomalies: ['request-failed'], findings: [err.message], transactions: [], initialStock: {}, finalStock: {} };
+  return { ...item, startedAt, endedAt, pass: false, error: err.message, anomalies: ['request-failed'], findings: [err.message], transactions: [], initialStock: {}, finalStock: {}, restored: null };
 }
 
 function formatThreeNodeState(stockMap, filmId) {

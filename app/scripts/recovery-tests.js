@@ -6,7 +6,9 @@
 //
 // Options:
 //   --apps    comma-separated Node 1, 2, 3 URLs (default http://localhost:3000)
-//   --cases   which cases to run: 1,2,3,4       (default 1,2,3,4)
+//   --cases   which cases to run: 1,2,3,4,5     (default 1,2,3,4,5)
+//             Case 5 runs concurrent writes from all three apps while Node 3
+//             is down and while it is being brought back.
 //   --runs    repetitions per case              (default 3)
 //   --out     folder for logs                   (default test-logs)
 //   --log     path for detailed text log file   (optional)
@@ -19,7 +21,10 @@ const CASE_NAMES = {
   2: 'Central Node 1 recovers and replays missed write',
   3: 'Central -> Fragment write fails (Node 3 offline)',
   4: 'Fragment Node 3 recovers and replays missed write',
+  5: 'Concurrent writes from all apps during Node 3 failure and recovery',
 };
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function localAppUrl() {
   const env = {};
@@ -31,7 +36,7 @@ function parseArgs(argv) {
   const defaultUrl = localAppUrl();
   const opts = {
     apps: [defaultUrl, defaultUrl, defaultUrl],
-    cases: [1, 2, 3, 4],
+    cases: [1, 2, 3, 4, 5],
     runs: 3,
     out: 'test-logs',
     log: null,
@@ -49,6 +54,7 @@ function parseArgs(argv) {
         break;
       case 'cases':
         opts.cases = list.map(Number);
+        if (opts.cases.some((c) => !CASE_NAMES[c])) throw new Error('--cases must be from 1, 2, 3, 4, 5');
         break;
       case 'runs':
         opts.runs = Number(value);
@@ -420,6 +426,141 @@ async function executeRun(opts, run) {
   return results;
 }
 
+// --- CASE 5: concurrent transactions while a node fails and recovers ---
+// Wave 1 runs while Node 3 is down: two apps write film 2 at the same moment,
+// a third writes film 4 (both held by Node 3), and film 1 (Node 2) is written
+// as a control. Wave 2 runs at the same moment as Node 3 is brought back, so
+// writes race the replay. Afterwards every copy must agree with Node 1 and
+// with the last committed write, and nothing may be left PENDING.
+function filmFields(base, stock) {
+  return {
+    title: base.title,
+    stock: String(stock),
+    rental_rate: String(base.rental_rate),
+    rental_duration: String(base.rental_duration),
+  };
+}
+
+async function waitForQueue(appUrl, isRelevant, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  let pending = [];
+  do {
+    const status = await getJson(`${appUrl}/nodes/status.json`);
+    pending = status.pendingLogs.filter(isRelevant);
+    if (!pending.length) return { pending, status };
+    await sleep(1000);
+  } while (Date.now() < deadline);
+  return { pending, status: await getJson(`${appUrl}/nodes/status.json`) };
+}
+
+async function executeConcurrentRun(opts, run) {
+  const [n1Url, n2Url, n3Url] = opts.apps;
+  const startedAt = new Date().toISOString();
+  const start = Date.now();
+  const actions = [];
+  const failures = [];
+  const films = [1, 2, 4];
+
+  for (const id of [1, 2, 3]) await postJson(`${id === 1 ? n2Url : n1Url}/nodes/${id}/toggle`, { online: true });
+  const base = {};
+  for (const id of films) base[id] = await readFilm(n1Url, id);
+  const statusBefore = await getJson(`${n1Url}/nodes/status.json`);
+  const initialState = await readClusterState(opts.apps, 2, statusBefore.nodes);
+
+  // Distinct values per write, so the final stock shows which write won.
+  const v = (id, offset) => (base[id].stock ?? 10) + offset + run;
+  const write = async (label, appUrl, id, stock) => {
+    try {
+      await postForm(`${appUrl}/films/${id}`, filmFields(base[id], stock));
+      return `${label}: film ${id} stock -> ${stock} committed`;
+    } catch (err) {
+      failures.push(`${label} failed: ${err.message}`);
+      return `${label}: film ${id} stock -> ${stock} FAILED (${err.message})`;
+    }
+  };
+
+  try {
+    await postJson(`${n1Url}/nodes/3/toggle`, { online: false });
+    actions.push(`Simulated crash on Node 3 via ${n1Url} (announced to all apps)`);
+
+    // Wave 1: Node 3 down, four writes at once from all three apps.
+    const wave1 = await Promise.all([
+      write('W1a via Node 1 app', n1Url, 2, v(2, 10)),
+      write('W1b via Node 2 app', n2Url, 2, v(2, 20)),
+      write('W1c via Node 3 app', n3Url, 4, v(4, 10)),
+      write('W1d via Node 2 app', n2Url, 1, v(1, 10)),
+    ]);
+    actions.push(`Wave 1 (concurrent, Node 3 down): ${wave1.join('; ')}`);
+
+    const midStatus = await getJson(`${n1Url}/nodes/status.json`);
+    const queued = midStatus.pendingLogs.filter((l) => l.target_node === 3 && [2, 4].includes(l.film_id));
+    const queuedFilms = new Set(queued.map((l) => l.film_id));
+    if (!queuedFilms.has(2) || !queuedFilms.has(4)) failures.push(`expected PENDING entries for films 2 and 4, found films [${[...queuedFilms].join(', ')}]`);
+    const midCentral = await readFilm(n1Url, 2);
+    if (![v(2, 10), v(2, 20)].includes(midCentral.stock)) failures.push(`Node 1 film 2 stock ${midCentral.stock} is neither wave 1 write`);
+    actions.push(`While down: ${queued.length} PENDING entr${queued.length === 1 ? 'y' : 'ies'} for Node 3 (log_id ${queued.map((l) => l.log_id).join(', ')}); Node 1 film 2 stock=${midCentral.stock} (one of the two concurrent writes won)`);
+
+    // Wave 2: bring Node 3 back while two more writes run.
+    const [recovery, ...wave2] = await Promise.all([
+      postJson(`${n1Url}/nodes/3/toggle`, { online: true }),
+      write('W2a via Node 3 app', n3Url, 2, v(2, 30)),
+      write('W2b via Node 2 app', n2Url, 4, v(4, 30)),
+    ]);
+    const applied = (recovery.recovered || []).filter((r) => r.ok);
+    actions.push(`Wave 2 (concurrent with recovery): Node 3 brought ONLINE, ${applied.length} entr${applied.length === 1 ? 'y' : 'ies'} replayed by bringOnline; ${wave2.join('; ')}`);
+
+    // A wave 2 write that saw Node 3 as still down is logged after
+    // bringOnline ran; it is picked up by the next replay.
+    await postJson(`${n1Url}/nodes/recover`, {});
+    const { pending, status } = await waitForQueue(n1Url, (l) => l.target_node === 3 && [2, 4].includes(l.film_id));
+    if (pending.length) failures.push(`${pending.length} entr${pending.length === 1 ? 'y' : 'ies'} still PENDING for Node 3`);
+    actions.push(`Ran recovery replay; PENDING for Node 3 afterwards: ${pending.length}`);
+
+    const states = {};
+    for (const id of films) states[id] = await readClusterState(opts.apps, id, status.nodes);
+    const expected = { 1: v(1, 10), 2: v(2, 30), 4: v(4, 30) };
+    for (const id of films) {
+      const frag = id % 2 === 1 ? 'node2' : 'node3';
+      const s = states[id];
+      if (!s.node1.up || !s[frag].up) failures.push(`film ${id}: a copy is unreadable`);
+      else if (s.node1.stock !== expected[id] || s[frag].stock !== expected[id]) {
+        failures.push(`film ${id}: Node 1=${s.node1.stock}, ${frag}=${s[frag].stock}, expected ${expected[id]}`);
+      }
+    }
+    const clusterCheck = await readClusterCheck(n1Url);
+    if (!(clusterCheck.filmsMatch && clusterCheck.stockMatch && clusterCheck.misplaced === 0)) failures.push('3-node check MISMATCH');
+
+    const pass = failures.length === 0;
+    return {
+      caseNo: 5,
+      run,
+      filmId: '1, 2, 4',
+      startedAt,
+      endedAt: new Date().toISOString(),
+      initialState,
+      finalState: states[2],
+      clusterCheck,
+      actions,
+      logTransition: `PENDING (${queued.map((l) => `log_id=${l.log_id}`).join(', ') || 'none'}) -> remaining PENDING: ${pending.length}`,
+      pass,
+      detail: pass
+        ? `6 concurrent writes across 3 apps; copies agree after recovery (film 2=${expected[2]}, film 4=${expected[4]}, film 1=${expected[1]}); 3-node check=MATCH`
+        : `Failed: ${failures.join('; ')}`,
+      durationMs: Date.now() - start,
+    };
+  } catch (err) {
+    return {
+      caseNo: 5, run, filmId: '1, 2, 4', startedAt, endedAt: new Date().toISOString(), initialState, actions,
+      pass: false, detail: `Error: ${err.message}`, durationMs: Date.now() - start,
+    };
+  } finally {
+    for (const id of [1, 2, 3]) await postJson(`${id === 1 ? n2Url : n1Url}/nodes/${id}/toggle`, { online: true }).catch(() => {});
+    for (const id of films) {
+      if (base[id].stock != null) await postForm(`${n1Url}/films/${id}`, filmFields(base[id], base[id].stock)).catch(() => {});
+    }
+  }
+}
+
 function toMarkdown(results, opts, startedAt) {
   const passed = results.filter((r) => r.pass).length;
   const lines = [
@@ -463,7 +604,8 @@ async function main() {
 
   const allResults = [];
   for (let run = 1; run <= opts.runs; run++) {
-    const runResults = await executeRun(opts, run);
+    const runResults = opts.cases.some((c) => c <= 4) ? await executeRun(opts, run) : [];
+    if (opts.cases.includes(5)) runResults.push(await executeConcurrentRun(opts, run));
     for (const r of runResults) {
       allResults.push(r);
       fs.appendFileSync(jsonlPath, `${JSON.stringify({ ...r, at: r.endedAt || new Date().toISOString() })}\n`);

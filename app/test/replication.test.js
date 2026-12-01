@@ -141,3 +141,11 @@ test('recordRetry increments retry_count and falls back gracefully on legacy sch
   assert.deepStrictEqual(fallbackCalls[1].params, ['ETIMEDOUT', 8]);
 });
 
+test('recordRetry does not throw when the node holding the log entry is down', async () => {
+  setNodeOnline(2, false);
+  try {
+    await recordRetry(2, 7, 'ECONNREFUSED');
+  } finally {
+    setNodeOnline(2, true);
+  }
+});

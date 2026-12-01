@@ -24,7 +24,7 @@
 //   seconds (startAutoReplay).
 
 const config = require('../config');
-const { getPool, setNodeOnline, isConnectionError } = require('../db/pools');
+const { getPool, setNodeOnline, isConnectionError, isSimulatedDown } = require('../db/pools');
 const { CENTRAL, nodesHolding, fragmentNodeFor } = require('../db/fragment');
 
 const COLUMNS = 'film_id, title, stock, rental_rate, rental_duration';
@@ -241,15 +241,18 @@ async function syncFilm(filmId, targetNode) {
 }
 
 async function recordRetry(storedOn, logId, error, executor = null) {
-  const db = executor || getPool(storedOn);
   const msg = String(error).slice(0, 255);
+  let db;
   try {
+    // Inside the try: if the node holding the entry went down, the replay
+    // carries on with the other entries instead of stopping.
+    db = executor || getPool(storedOn);
     await db.execute(
       `UPDATE replication_log SET retry_count = retry_count + 1, error_msg = ? WHERE log_id = ?`,
       [msg, logId],
     );
   } catch (err) {
-    if (err.code === 'ER_BAD_FIELD_ERROR') {
+    if (db && err.code === 'ER_BAD_FIELD_ERROR') {
       try {
         await db.execute(`UPDATE replication_log SET error_msg = ? WHERE log_id = ?`, [msg, logId]);
       } catch {
@@ -262,6 +265,16 @@ async function recordRetry(storedOn, logId, error, executor = null) {
 async function replayNow(targetNode = null) {
   const replayed = [];
   for (const group of groupPending(await readPending(targetNode))) {
+    // A sync needs Node 1 and the film's fragment. If either is crashed on
+    // purpose, don't try: it would only fail and inflate retry_count (all three
+    // apps retry every few seconds). It is synced once the node is back.
+    const down = [CENTRAL, fragmentNodeFor(group.filmId)].filter(isSimulatedDown);
+    if (down.length) {
+      for (const e of group.entries) {
+        replayed.push({ sourceNode: e.storedOn, logId: e.log_id, targetNode: group.targetNode, filmId: group.filmId, ok: false, skipped: true, error: `Node ${down.join(' and ')} is down` });
+      }
+      continue;
+    }
     let synced;
     try {
       synced = await syncFilm(group.filmId, group.targetNode);

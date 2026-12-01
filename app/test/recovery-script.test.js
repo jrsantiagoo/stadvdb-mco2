@@ -58,3 +58,8 @@ test('formatRunLogEntry includes run counter, timestamps, 3-node state, and verd
   assert.match(entry, /Verdict\s+: PASS/);
 });
 
+test('recovery CLI runs Case 5 (concurrent writes) by default and rejects unknown cases', () => {
+  assert.deepStrictEqual(parseArgs([]).cases, [1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(parseArgs(['--cases', '5']).cases, [5]);
+  assert.throws(() => parseArgs(['--cases', '6']), /--cases must be from/);
+});
